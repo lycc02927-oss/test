@@ -24,23 +24,24 @@ from measurement_data import MODEL_NAMES
 # -------------------- 修改这里切换模型和运行参数 --------------------
 TARGET = "ed"  # 可选："ed" 最大化 ED；"ed_pf_ratio" 最大化 ED/PF。
 ED_SOURCE = "fitted"  # "fitted" 数据拟合；"formula" 数学公式。
-DATA_MODEL = 2  # 1=P3试验，2=LT整机仿真，3/4/5=中心/偏置/多峰高斯。
+DATA_MODEL = 6  # 1=P3试验，2=LT整机仿真，3/4/5=中心/偏置/多峰高斯。
 FIT_METHOD = "rbf"  # rbf / manual_gpr / linear / polynomial / svm。
-FORMULA_MODEL = "formula_gaussian"  # 平台区用 formula_plateau，截断峰用 formula_truncated_peak。
-RANDOM_SEED = 42
-BOUNDS = np.array([[-300.0, 300.0]] * 3)
+FORMULA_MODEL = "formula_gaussian"  # formula_multi_gaussian_1,平台区用 formula_plateau，截断峰用 formula_truncated_peak。
+# 可填的五个公式名为 formula_gaussian、`formula_offset_gaussian`、`formula_multi_gaussian`、`formula_plateau`、`formula_truncated_peak`。
+RANDOM_SEED = 14
+BOUNDS = np.array([[-500.0, 500.0]] * 3)
 BO_PARAMETERS = dict(
-    max_iter=40,
-    init_points=40,
-    sigma3_rel=0.0,  # >0 时启用 WhiteKernel；相对于初始目标值范围的 3σ。
-    xi_init=0.01,
+    max_iter=100,
+    init_points=30,
+    sigma3_rel=0.5,  # >0 时启用 WhiteKernel；相对于初始目标值范围的 3σ。
+    xi_init=0.42,
     xi_final=0.0,
-    global_prob=0.40,
+    global_prob=0.0,
     r_frac_min=0.05,
-    stop_no_improve=30,
-    n_restarts=10,
-    n_restarts_ei=20,
-    ls_bounds=(40.0, 2000.0),
+    stop_no_improve=10,
+    n_restarts=30,
+    n_restarts_ei=60,
+    ls_bounds=(2.0, 210.0),
 )
 
 _energy_model = None
@@ -278,7 +279,8 @@ def bayesian_optimization(objective_func, bounds, max_iter=70, init_points=30,
             sigma_used = max(sigma_learned, 0.5 * sigma_a)
         else:
             sigma_used = sigma_a
-        best_robust = current_best - 3.0 * sigma_used
+        best_robust = max(current_best - 3.0 * sigma_used,
+                          current_best - 1.0 * y_range)
         tol_abs = max(1e-6 * y_range, 3.0 * sigma_used)
         if best_robust > last_improve_best + tol_abs:
             last_improve_best, last_improve_iter = best_robust, i
@@ -297,7 +299,7 @@ def bayesian_optimization(objective_func, bounds, max_iter=70, init_points=30,
                      n_restarts=n_restarts, use_white=use_white, noise_bounds=noise_bounds)
         best_norm = (best_robust - gpr.y_mean) / gpr.y_std
         xi_norm = xi_i / gpr.y_std
-        min_step_i = 2.0 * (1.0 - t) ** 2
+        min_step_i = 0.01 * span * (1.0 - t) ** 2
         next_x, d_to_obs = get_next_sample(
             X_obs, y_obs, bounds, gpr, best_norm, xi_norm,
             r_frac_min=r_frac_min, global_prob=global_prob,
